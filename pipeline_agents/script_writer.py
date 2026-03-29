@@ -14,24 +14,30 @@ _MARKDOWN_RE = re.compile(r"[#*`]|(?<!\w)-(?!\w)")
 
 _SYSTEM_PROMPT = (
     "You are a YouTube scriptwriter. "
-    "Write in natural, conversational spoken English only. "
+    "Write in natural, conversational spoken language only. "
     "Absolutely no markdown, no bullet points, no headers, no stage directions. "
     "Structure: compelling hook (first 30 seconds) → 3-4 main points → "
     "clear call-to-action outro asking viewers to like and subscribe. "
-    f"Target approximately {{max_words}} words. "
+    "Target approximately {max_words} words. "
+    "{language_directive}"
     "Respond with a JSON object with exactly these fields: "
     '{"title": "<video title>", "narration": "<full spoken narration>", "word_count": <integer>}'
 )
 
 
-async def write_script(idea: VideoIdea) -> VideoScript:
+async def write_script(idea: VideoIdea, language: str = "en") -> VideoScript:
+    from utils.language import language_instruction
     client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
 
-    system = _SYSTEM_PROMPT.replace("{max_words}", str(config.MAX_SCRIPT_WORDS))
+    system = (
+        _SYSTEM_PROMPT
+        .replace("{max_words}", str(config.MAX_SCRIPT_WORDS))
+        .replace("{language_directive}", language_instruction(language) + " ")
+    )
 
     message = client.messages.create(
         model=_MODEL,
-        max_tokens=2048,
+        max_tokens=4096,
         system=system,
         messages=[{"role": "user", "content": idea.model_dump_json()}],
     )

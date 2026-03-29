@@ -10,11 +10,20 @@ from utils.logger import get_logger, timed_phase
 logger = get_logger("image_generator")
 
 
-def _build_image_prompt(verdict: JudgeVerdict) -> str:
+def _build_image_prompt(verdict: JudgeVerdict, language: str = "en") -> str:
+    from utils.language import LANGUAGES
     idea = verdict.winning_idea
+    lang_context = ""
+    if language != "en":
+        lang = LANGUAGES.get(language, {})
+        lang_context = (
+            f"Cultural context: this video is made for a {lang.get('name', language)}-speaking audience. "
+            f"Reflect the culture and aesthetic sensibilities of {lang.get('name', language)} viewers. "
+        )
     return (
         f"YouTube thumbnail for a video titled '{idea.title}'. "
         f"Topic: {idea.angle}. Target audience: {idea.target_audience}. "
+        f"{lang_context}"
         "Style: ultra eye-catching, vibrant colors, high contrast, professional YouTube thumbnail. "
         "Bold dramatic composition that makes people WANT to click. "
         "Cinematic lighting, emotionally engaging, photorealistic. "
@@ -67,11 +76,11 @@ def _gradient_fallback(title: str, output_path: str, width: int, height: int) ->
 
 
 @timed_phase("Image Generation")
-def generate_image(verdict: JudgeVerdict, output_path: str) -> str:
+def generate_image(verdict: JudgeVerdict, output_path: str, language: str = "en") -> str:
     import openai
 
     width, height = config.VIDEO_RESOLUTION
-    prompt = _build_image_prompt(verdict)
+    prompt = _build_image_prompt(verdict, language=language)
 
     try:
         client = openai.OpenAI(api_key=config.OPENAI_API_KEY)

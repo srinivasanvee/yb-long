@@ -15,8 +15,10 @@ _idea_agent = Agent(
 )
 
 
-async def generate_ideas(topic: str) -> list[VideoIdea]:
-    result = await Runner.run(_idea_agent, f"Topic: {topic}")
+async def generate_ideas(topic: str, language: str = "en") -> list[VideoIdea]:
+    from utils.language import language_instruction
+    prompt = f"Topic: {topic}\n{language_instruction(language)}"
+    result = await Runner.run(_idea_agent, prompt)
     return result.final_output.ideas
 
 

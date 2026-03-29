@@ -16,38 +16,38 @@ from utils.logger import get_logger
 logger = get_logger("main")
 
 
-async def run_pipeline(topic: str, audio_model: str | None = None) -> str:
-    logger.info(f"Pipeline starting | topic: '{topic}'")
+async def run_pipeline(topic: str, audio_model: str | None = None, language: str = "en") -> str:
+    logger.info(f"Pipeline starting | topic: '{topic}' | language: {language}")
     state = PipelineState(topic=topic)
 
     # Phase 1: Generate 3 ideas
     logger.info("Phase 1/6 — Generating video ideas")
-    state.ideas = await generate_ideas(topic)
+    state.ideas = await generate_ideas(topic, language=language)
     for i, idea in enumerate(state.ideas, 1):
         logger.info(f"  Idea {i}: {idea.title}")
 
     # Phase 2: Judge picks the best
     logger.info("Phase 2/6 — Judging ideas")
-    state.verdict = await judge_ideas(state.ideas)
+    state.verdict = await judge_ideas(state.ideas, language=language)
     logger.info(f"  Winner: '{state.verdict.winning_idea.title}'")
     logger.info(f"  Reasoning: {state.verdict.reasoning}")
 
     # Phase 3: Write narration script
     logger.info("Phase 3/6 — Writing script")
-    state.script = await write_script(state.verdict.winning_idea)
+    state.script = await write_script(state.verdict.winning_idea, language=language)
     logger.info(f"  Script: {state.script.word_count} words")
 
     # Create per-run output directory
     paths = create_run_directory(config.OUTPUT_DIR, state.script.title)
     logger.info(f"  Output directory: {paths['run_dir']}")
 
-    # Phase 4: Generate audio (runs locally via HuggingFace)
-    logger.info("Phase 4/6 — Generating audio (VibeVoice TTS)")
-    state.audio_path = generate_audio(state.script, paths["audio"], model=audio_model)
+    # Phase 4: Generate audio
+    logger.info("Phase 4/6 — Generating audio")
+    state.audio_path = generate_audio(state.script, paths["audio"], model=audio_model, language=language)
 
-    # Phase 5: Generate background image (Gemini)
-    logger.info("Phase 5/6 — Generating image (Gemini)")
-    state.image_path = generate_image(state.verdict, paths["image"])
+    # Phase 5: Generate background image
+    logger.info("Phase 5/6 — Generating image (DALL-E 3)")
+    state.image_path = generate_image(state.verdict, paths["image"], language=language)
 
     # Phase 6: Assemble video
     logger.info("Phase 6/6 — Assembling video")
@@ -58,6 +58,7 @@ async def run_pipeline(topic: str, audio_model: str | None = None) -> str:
         paths,
         {
             "topic": state.topic,
+            "language": language,
             "title": state.script.title,
             "ideas": [idea.model_dump() for idea in state.ideas],
             "winner_index": state.verdict.winner_index,
@@ -92,10 +93,18 @@ def main() -> None:
         default=None,
         help=f"TTS model to use (default: fish_speech). Options: {', '.join(AUDIO_MODELS)}",
     )
+    parser.add_argument(
+        "--language",
+        choices=["en", "ta"],
+        default=None,
+        help="Language for the video: en (English, default) | ta (Tamil / தமிழ்)",
+    )
     args = parser.parse_args()
 
+    language = args.language or config.LANGUAGE
+
     try:
-        output = asyncio.run(run_pipeline(args.topic, audio_model=args.audio_model))
+        output = asyncio.run(run_pipeline(args.topic, audio_model=args.audio_model, language=language))
         print(f"\nSuccess! Video ready at:\n  {output}")
     except KeyboardInterrupt:
         logger.warning("Interrupted by user")

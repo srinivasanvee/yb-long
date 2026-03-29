@@ -64,7 +64,7 @@ def _concat_wav_segments(segments: list[tuple[np.ndarray, int]], output_path: st
 # HF inference endpoint. The Fish Audio cloud API (fish-audio-sdk) runs this
 # exact model and is the only option short of a local 24GB GPU.
 
-def _generate_fish_speech(narration: str, output_path: str) -> None:
+def _generate_fish_speech(narration: str, output_path: str, mms_fallback_model: str = "facebook/mms-tts-eng") -> None:
     from fish_audio_sdk import Session, TTSRequest
 
     api_key = config.FISH_AUDIO_API_KEY
@@ -95,7 +95,7 @@ def _generate_fish_speech(narration: str, output_path: str) -> None:
                     f"Falling back to facebook/mms-tts-eng. "
                     f"Add credits at https://fish.audio"
                 )
-                _generate_mms(narration, output_path)
+                _generate_mms(narration, output_path, mms_model=mms_fallback_model)
                 return
             raise
         audio, sr = sf.read(io.BytesIO(audio_bytes))
@@ -138,8 +138,28 @@ def _generate_hf_transformers(narration: str, output_path: str, model_id: str) -
     sf.write(output_path, combined.T, sample_rate)
 
 
-def _generate_mms(narration: str, output_path: str) -> None:
-    _generate_hf_transformers(narration, output_path, "facebook/mms-tts-eng")
+def _generate_mms(narration: str, output_path: str, mms_model: str = "facebook/mms-tts-eng") -> None:
+    """Generate audio using Facebook MMS via VitsModel (supports 1000+ languages)."""
+    import torch
+    from transformers import AutoTokenizer, VitsModel
+
+    logger.info(f"Loading MMS model: {mms_model}")
+    tokenizer = AutoTokenizer.from_pretrained(mms_model)
+    model = VitsModel.from_pretrained(mms_model)
+
+    chunks = _chunk_text(narration)
+    logger.info(f"Generating audio in {len(chunks)} chunk(s)")
+
+    segments: list[tuple[np.ndarray, int]] = []
+    for i, chunk in enumerate(chunks):
+        logger.info(f"  Chunk {i + 1}/{len(chunks)} ({len(chunk.split())} words)")
+        inputs = tokenizer(chunk, return_tensors="pt")
+        with torch.no_grad():
+            waveform = model(**inputs).waveform
+        audio = waveform.squeeze().numpy()
+        segments.append((audio, model.config.sampling_rate))
+
+    _concat_wav_segments(segments, output_path)
 
 
 def _generate_vibevoice(narration: str, output_path: str) -> None:
@@ -156,14 +176,38 @@ _GENERATORS = {
 
 
 @timed_phase("Audio Generation")
-def generate_audio(script: VideoScript, output_path: str, model: str | None = None) -> str:
+def generate_audio(
+    script: VideoScript,
+    output_path: str,
+    model: str | None = None,
+    language: str = "en",
+) -> str:
+    from utils.language import get_language_config
+
+    lang = get_language_config(language)
     selected = (model or config.AUDIO_MODEL).lower()
+
     if selected not in _GENERATORS:
         raise ValueError(
             f"Unknown audio model '{selected}'. Choose from: {', '.join(AUDIO_MODELS)}"
         )
 
-    logger.info(f"Audio model: {selected}")
-    _GENERATORS[selected](script.narration, output_path)
+    # Fish Speech v1.5 does not support Tamil — auto-switch to MMS
+    if selected == "fish_speech" and not lang["fish_speech_supported"]:
+        logger.warning(
+            f"Fish Speech v1.5 does not support {lang['name']}. "
+            f"Auto-switching to MMS ({lang['mms_model']})."
+        )
+        selected = "mms"
+
+    logger.info(f"Audio model: {selected} | language: {lang['name']}")
+
+    if selected == "mms":
+        _generate_mms(script.narration, output_path, mms_model=lang["mms_model"])
+    elif selected == "fish_speech":
+        _generate_fish_speech(script.narration, output_path, mms_fallback_model=lang["mms_model"])
+    else:
+        _GENERATORS[selected](script.narration, output_path)
+
     logger.info(f"Audio saved: {output_path}")
     return output_path

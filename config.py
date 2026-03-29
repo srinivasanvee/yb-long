@@ -12,6 +12,7 @@ class Config:
     FISH_AUDIO_API_KEY: str = os.getenv("FISH_AUDIO_API_KEY", "")  # for fish_speech model
     HUGGINGFACE_TOKEN: str = os.getenv("HUGGINGFACE_TOKEN", "")
     AUDIO_MODEL: str = os.getenv("AUDIO_MODEL", "fish_speech")
+    LANGUAGE: str = os.getenv("LANGUAGE", "en")
     OUTPUT_DIR: str = os.getenv("OUTPUT_DIR", "./output")
     VIDEO_RESOLUTION: tuple[int, int] = tuple(
         int(x) for x in os.getenv("VIDEO_RESOLUTION", "1920x1080").split("x")

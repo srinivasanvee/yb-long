@@ -20,9 +20,13 @@ _judge_agent = Agent(
 )
 
 
-async def judge_ideas(ideas: list[VideoIdea]) -> JudgeVerdict:
+async def judge_ideas(ideas: list[VideoIdea], language: str = "en") -> JudgeVerdict:
+    from utils.language import language_instruction
     ideas_json = json.dumps([idea.model_dump() for idea in ideas], indent=2)
-    prompt = f"Evaluate these 3 video ideas and pick the best one:\n{ideas_json}"
+    prompt = (
+        f"Evaluate these 3 video ideas and pick the best one:\n{ideas_json}\n"
+        f"{language_instruction(language)}"
+    )
     result = await Runner.run(_judge_agent, prompt)
     return result.final_output
 
